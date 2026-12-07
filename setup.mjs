@@ -4,6 +4,12 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 
+const [major, minor] = process.versions.node.split(".").map(Number);
+if (major < 22 || (major === 22 && minor < 13)) {
+  console.error(`✖ Node.js ${process.versions.node} is too old. Install Node.js 22.13+ (or 24 LTS) from https://nodejs.org, then delete the node_modules folder and run npm install again.`);
+  process.exit(1);
+}
+
 const PLACEHOLDER = "00000000-0000-4000-8000-000000000000";
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
@@ -28,9 +34,23 @@ if (/not authenticated|You are not logged in/i.test(run("npx wrangler whoami", {
 step("Creating the database (grounded-db)");
 let config = readFileSync("wrangler.jsonc", "utf8");
 if (config.includes(PLACEHOLDER)) {
-  let id = run("npx wrangler d1 create grounded-db", { capture: true }).out.match(UUID)?.[0];
-  id ??= run("npx wrangler d1 info grounded-db --json", { capture: true }).out.match(UUID)?.[0];
-  if (!id) fail("Could not create or find the D1 database. Run `npx wrangler d1 create grounded-db` to see the error.");
+  // Find the real database ID in wrangler's output (never the placeholder, which wrangler may echo back).
+  const findId = (out) => (out.match(new RegExp(UUID.source, "gi")) || []).find((u) => u !== PLACEHOLDER);
+  const created = run("npx wrangler d1 create grounded-db --update-config=false", { capture: true });
+  let id = findId(created.out);
+  if (!id) {
+    // Already exists (e.g. a previous run) — look it up.
+    const list = run("npx wrangler d1 list --json", { capture: true }).out;
+    try {
+      id = JSON.parse(list.slice(list.indexOf("["))).find((d) => d.name === "grounded-db")?.uuid;
+    } catch {
+      id = undefined;
+    }
+  }
+  if (!id) {
+    console.error(created.out);
+    fail("Could not create or find the D1 database (wrangler output above).");
+  }
   config = config.replace(PLACEHOLDER, id);
   writeFileSync("wrangler.jsonc", config);
   console.log(`Database ready: ${id} (saved to wrangler.jsonc — commit this change).`);
