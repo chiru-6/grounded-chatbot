@@ -1,0 +1,56 @@
+// One-time setup + deploy to Cloudflare (free plan is enough).
+// Usage: npm run setup      (safe to re-run; later deploys can use `npm run deploy`)
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+
+const PLACEHOLDER = "00000000-0000-4000-8000-000000000000";
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+function run(cmd, { capture = false, input } = {}) {
+  const r = spawnSync(cmd, {
+    shell: true,
+    encoding: "utf8",
+    input,
+    stdio: capture || input !== undefined ? ["pipe", "pipe", "pipe"] : "inherit",
+  });
+  return { ok: r.status === 0, out: (r.stdout || "") + (r.stderr || "") };
+}
+const step = (s) => console.log(`\n\x1b[1m▶ ${s}\x1b[0m`);
+const fail = (s) => { console.error(`\n✖ ${s}`); process.exit(1); };
+
+step("Checking your Cloudflare login");
+if (/not authenticated|You are not logged in/i.test(run("npx wrangler whoami", { capture: true }).out)) {
+  console.log("A browser window will open. Sign in to Cloudflare (or create a free account) and click Allow.");
+  if (!run("npx wrangler login").ok) fail("Cloudflare login failed.");
+}
+
+step("Creating the database (grounded-db)");
+let config = readFileSync("wrangler.jsonc", "utf8");
+if (config.includes(PLACEHOLDER)) {
+  let id = run("npx wrangler d1 create grounded-db", { capture: true }).out.match(UUID)?.[0];
+  id ??= run("npx wrangler d1 info grounded-db --json", { capture: true }).out.match(UUID)?.[0];
+  if (!id) fail("Could not create or find the D1 database. Run `npx wrangler d1 create grounded-db` to see the error.");
+  config = config.replace(PLACEHOLDER, id);
+  writeFileSync("wrangler.jsonc", config);
+  console.log(`Database ready: ${id} (saved to wrangler.jsonc — commit this change).`);
+} else console.log("Already configured.");
+
+step("Building and deploying");
+const deploy = spawnSync("npm run deploy", { shell: true, encoding: "utf8", stdio: ["inherit", "pipe", "inherit"] });
+process.stdout.write(deploy.stdout || "");
+if (deploy.status !== 0) fail("Deploy failed (see above).");
+const url = (deploy.stdout || "").match(/https:\/\/[^\s]+\.workers\.dev/)?.[0];
+
+step("Setting the admin token");
+const secrets = run("npx wrangler secret list", { capture: true }).out;
+if (secrets.includes("ADMIN_TOKEN")) console.log("ADMIN_TOKEN already set (keep using your existing one).");
+else {
+  const token = randomBytes(24).toString("base64url");
+  if (!run("npx wrangler secret put ADMIN_TOKEN", { input: token + "\n" }).ok) fail("Could not set ADMIN_TOKEN.");
+  console.log(`\nYour admin token (shown once — save it in a password manager):\n\n    ${token}\n`);
+}
+
+console.log(`\n✔ Live${url ? ` at ${url}` : ""}`);
+console.log(`  Public chat:  ${url ?? "<your-worker-url>"}/`);
+console.log(`  Admin:        ${url ?? "<your-worker-url>"}/admin  → add your knowledge here first.\n`);

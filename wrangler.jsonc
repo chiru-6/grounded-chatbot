@@ -1,0 +1,40 @@
+{
+  // Cloudflare Workers config for Grounded.
+  // Deploy: `npm run deploy` (see README). Secrets: `npx wrangler secret put ADMIN_TOKEN`.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "grounded-chatbot",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+
+  // Shared knowledge base, feedback inbox and tests.
+  // `npm run setup` creates the database and fills in database_id for you.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "grounded-db",
+      "database_id": "00000000-0000-4000-8000-000000000000"
+    }
+  ],
+
+  // Free Cloudflare-hosted models. Used when no OPENAI_API_KEY secret is set.
+  "ai": { "binding": "AI" },
+
+  // Per-visitor limit on chat requests (approximate, per Cloudflare location).
+  "ratelimits": [
+    {
+      "name": "CHAT_LIMITER",
+      "namespace_id": "4201",
+      "simple": { "limit": 10, "period": 60 }
+    }
+  ],
+
+  "vars": {
+    // Hard cap on AI answers per UTC day across all visitors, to protect your quota/bill.
+    "MAX_DAILY_ANSWERS": "500",
+    "WORKERS_AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "OPENAI_MODEL": "gpt-6.2-sol",
+    "BOT_NAME": "Grounded"
+  }
+}

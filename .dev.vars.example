@@ -1,0 +1,6 @@
+# Copy to .dev.vars for local development. Never commit .dev.vars.
+ADMIN_TOKEN=change-me-to-a-long-random-string
+# For `npm run dev:offline` (no Cloudflare login): a fake model that quotes the best excerpt.
+FAKE_AI=1
+# Optional: use OpenAI instead of free Cloudflare Workers AI.
+# OPENAI_API_KEY=sk-...

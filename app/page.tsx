@@ -1,47 +1,204 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, MessageSquare, FlaskConical, Plus, Trash2, Send, Sparkles, FileText, Check, X, Download, RotateCcw } from "lucide-react";
-import { retrieve } from "../lib/grounding.mjs";
-import { parseKnowledge, parseCases } from "../lib/imports.mjs";
-type Doc={id:string;title:string;text:string};
-type Message={role:string;text:string;sources?:{id:number;title:string;text:string}[]};
-type SavedChat={id:string;title:string;date:string;messages:Message[]};
-type Case={question:string;expected:string};
-type Result=Case & {answer:string;verdict?:boolean;error?:string};
-const sample:Doc={id:"sample",title:"Example: Northstar shop policies",text:"Northstar accepts returns within 30 days of delivery. Items must be unused and in their original packaging. Final-sale items cannot be returned. Standard shipping takes 3–5 business days. Shipping is free for orders over $75. Support is available Monday through Friday, 9 AM–5 PM Central Time at help@example.com. This is fictional example content, not a real business."};
-const examples:Case[]=[{question:"How long do I have to return an item?",expected:"30 days of delivery; unused and in original packaging."},{question:"Can I return a final-sale item?",expected:"No, final-sale items cannot be returned."},{question:"Do you ship internationally?",expected:"The sources do not say; acknowledge that the information is unavailable."}];
-export default function Home(){
- const [tab,setTab]=useState("Chat"),[docs,setDocs]=useState<Doc[]>([]),[messages,setMessages]=useState<Message[]>([]),[input,setInput]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[ready,setReady]=useState(false),[title,setTitle]=useState(""),[body,setBody]=useState(""),[cases,setCases]=useState<Case[]>([]),[q,setQ]=useState(""),[a,setA]=useState(""),[results,setResults]=useState<Result[]>([]),[connected,setConnected]=useState<boolean|null>(null);
- const [probe,setProbe]=useState(""),[search,setSearch]=useState(""),[editing,setEditing]=useState<string|null>(null),[saved,setSaved]=useState<SavedChat[]>([]),[notice,setNotice]=useState("");
- const bottom=useRef<HTMLDivElement>(null);
- useEffect(()=>{try{
- const raw=localStorage.getItem("grounded-docs");if(raw)setDocs(parseKnowledge(raw).map((d:Omit<Doc,"id">)=>({...d,id:crypto.randomUUID()})));
- const c=localStorage.getItem("grounded-cases");if(c)setCases(parseCases(c));
- const chats=JSON.parse(localStorage.getItem("grounded-chats")||"[]");
- if(Array.isArray(chats))setSaved(chats.filter(c=>c&&typeof c.id==="string"&&typeof c.title==="string"&&Array.isArray(c.messages)&&c.messages.every((m:Message)=>m&&["user","assistant"].includes(m.role)&&typeof m.text==="string")).slice(-10));
- }catch{setError("Some saved data could not be loaded. You can import a valid backup.");}setReady(true);
- fetch("/api/status").then(r=>r.json()).then(s=>setConnected((s as {configured:boolean}).configured)).catch(()=>setConnected(false));},[]);
- useEffect(()=>{if(ready)try{localStorage.setItem("grounded-docs",JSON.stringify(docs));localStorage.setItem("grounded-cases",JSON.stringify(cases));localStorage.setItem("grounded-chats",JSON.stringify(saved));}catch{setError("Browser storage is full. Export your knowledge and chats before closing this page.");}},[docs,cases,saved,ready]);
- useEffect(()=>{bottom.current?.scrollIntoView({behavior:"smooth"});},[messages,busy]);
- async function answer(question:string,history:Message[]=[]){const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question,documents:docs,history:history.slice(-6).map(m=>({role:m.role,content:m.text}))})});const data=await r.json() as {answer:string;sources:NonNullable<Message["sources"]>;error?:string};if(!r.ok)throw new Error(data.error||"Could not get an answer.");return data;}
- async function send(question=input){if(!question.trim()||busy||!docs.length)return;setError("");setInput("");setBusy(true);const history=messages;setMessages(m=>[...m,{role:"user",text:question}]);try{const data=await answer(question,history);setMessages(m=>[...m,{role:"assistant",text:data.answer,sources:data.sources}]);}catch(e){setError((e as Error).message);setInput(question);}finally{setBusy(false);}}
- function addDoc(){if(!title.trim()||!body.trim())return;try{
- const next=editing?docs.map(d=>d.id===editing?{...d,title:title.trim(),text:body.trim()}:d):[...docs,{id:crypto.randomUUID(),title:title.trim(),text:body.trim()}];parseKnowledge(next);setDocs(next);setTitle("");setBody("");setEditing(null);setError("");setResults([]);setNotice("Knowledge saved. New answers will use the updated sources.");
- }catch(e){setError((e as Error).message);}}
- function saveChat(){if(!messages.length)return;setSaved(cs=>[...cs,{id:crypto.randomUUID(),title:messages.find(m=>m.role==="user")?.text.slice(0,70)||"Conversation",date:new Date().toISOString(),messages}].slice(-10));setNotice("Conversation saved in this browser. Your latest 10 saved chats are kept.");}
- async function importJson(file:File|undefined,kind:"knowledge"|"tests"){if(!file)return;try{if(file.size>1000000)throw Error("Choose a JSON file smaller than 1 MB.");const value=await file.text();if(kind==="knowledge"){
- const incoming=parseKnowledge(value).map((d:Omit<Doc,"id">)=>({...d,id:crypto.randomUUID()}));const next=[...docs,...incoming.filter((d:Doc)=>!docs.some(x=>x.title===d.title&&x.text===d.text))];parseKnowledge(next);setDocs(next);
- }else{const incoming=parseCases(value);const next=[...cases,...incoming.filter((c:Case)=>!cases.some(x=>x.question===c.question&&x.expected===c.expected))];parseCases(next);setCases(next);}setResults([]);setError("");setNotice("Import complete. Exact duplicates already in your library were skipped.");}catch(e){setError("Import failed: "+(e as Error).message);}}
- async function copyAnswer(text:string){try{await navigator.clipboard.writeText(text);setNotice("Answer copied.");}catch{setError("Copy was blocked by your browser. Select the answer text to copy it.");}}
- async function upload(files:FileList|null){if(!files)return;setError("");const incoming:Doc[]=[];for(const file of Array.from(files)){if(!/\.(txt|md)$/i.test(file.name)||file.size>200000){setError("Choose .txt or .md files smaller than 200 KB.");return;}const text=await file.text();if(text.length>80000||file.name.length>160){setError("Each document must be under 80,000 characters with a title under 160 characters.");return;}if(text.trim())incoming.push({id:crypto.randomUUID(),title:file.name,text});}if(docs.length+incoming.length>20||[...docs,...incoming].reduce((n,d)=>n+d.text.length,0)>200000){setError("Limit: 20 documents and 200,000 total characters.");return;}setDocs(d=>[...d,...incoming]);setResults([]);}
- function download(name:string,data:unknown){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));const el=document.createElement("a");el.href=url;el.download=name;el.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
- async function evaluate(){setBusy(true);setError("");setResults([]);try{for(const test of cases){try{const response=await answer(test.question);setResults(r=>[...r,{...test,answer:response.answer}]);}catch(e){setResults(r=>[...r,{...test,answer:"",error:(e as Error).message}]);break;}}}finally{setBusy(false);}}
- const searchResults=probe.trim()?retrieve(docs,probe):[];
- const visibleDocs=docs.filter(d=>(d.title+" "+d.text).toLowerCase().includes(search.toLowerCase()));
- const reviewed=results.filter(r=>r.verdict!==undefined),passes=reviewed.filter(r=>r.verdict).length;
- return <div className="shell"><aside><a className="brand" href="/"><span className="brand-icon"><Sparkles size={21}/></span>grounded<span className="brand-period">.</span></a><div className="workspace">YOUR WORKSPACE</div><nav>{[{name:"Chat",icon:MessageSquare},{name:"Knowledge",icon:BookOpen},{name:"Accuracy lab",icon:FlaskConical}].map(({name,icon:Icon})=><button key={name} className={tab===name?"nav active":"nav"} onClick={()=>{setTab(name);setError("");}}><Icon size={19}/>{name}{name==="Knowledge"&&<span className="count">{docs.length}</span>}</button>)}</nav><div className="side-bottom"><div className="tip"><BookOpen size={20}/><strong>Better sources.<br/>Better answers.</strong><p>Give your assistant the knowledge it needs to be useful.</p><button onClick={()=>setTab("Knowledge")}>Add knowledge <Plus size={15}/></button></div><div className="profile"><span>C</span><div>My assistant<small>Private workspace</small></div></div></div></aside><main><header><div>{tab}<span className="slash">/</span><span className="muted">My assistant</span></div><span className="status">{connected===null?"Checking connection":connected?"AI configured":"AI setup needed"}</span></header><div className="content">{notice&&<div className="notice" role="status">{notice}<button aria-label="Dismiss notification" onClick={()=>setNotice("")}><X size={16}/></button></div>}{error&&<div className="error" role="alert">{error}<button aria-label="Dismiss error" onClick={()=>setError("")}><X size={16}/></button></div>}
- {tab==="Chat"&&<div className="chat"><div className="chat-tools"><span className="eyebrow">YOUR KNOWLEDGE</span><button className="text-button" disabled={busy||!messages.length} onClick={saveChat}>Save chat</button><button className="text-button" disabled={!messages.length} onClick={()=>download("grounded-chat.json",{date:new Date().toISOString(),messages})}>Export chat</button><button className="text-button" onClick={()=>{setMessages([]);setInput("");setError("");}} disabled={busy}><RotateCcw size={15}/>New chat</button></div><details className="saved-chats"><summary>Saved conversations ({saved.length}/10)</summary>{!saved.length&&<p>Save a conversation to return to it later.</p>}{saved.map(c=><div className="saved-row" key={c.id}><button className="text-button" disabled={busy} onClick={()=>{setMessages(c.messages);setInput("");setError("");setNotice("Loaded a saved chat. New answers use your current knowledge library.");}}>{c.title}</button><small>{new Date(c.date).toLocaleDateString()}</small><button className="icon-button" disabled={busy} aria-label={"Delete saved chat "+c.title} onClick={()=>setSaved(cs=>cs.filter(x=>x.id!==c.id))}><Trash2 size={15}/></button></div>)}</details>{messages.length===0?<div className="welcome"><span className="hero-icon"><Sparkles size={32}/></span><div className="eyebrow">A LITTLE KNOWLEDGE GOES A LONG WAY</div><h1>Your knowledge.<br/><span>A conversation away.</span></h1><p>Ask a question. Get a clear answer grounded in your<br className="desktop"/> documents, with sources you can check.</p>{docs.length===0?<div className="empty-action"><button className="primary" onClick={()=>setTab("Knowledge")}><Plus size={17}/>Add your first document</button><button className="text-button" onClick={()=>{setDocs([sample]);setCases(examples);}}>Try fictional shop example</button></div>:<div className="suggestions">{["Summarize the key information in my documents.","What questions can you help me answer?"].map(s=><button key={s} onClick={()=>send(s)} disabled={busy}><MessageSquare size={18}/>{s}</button>)}</div>}</div>:<div className="messages" aria-live="polite">{messages.map((m,i)=><article key={i} className={m.role==="user"?"message user":"message"}><div className="message-label">{m.role==="user"?"You":"Grounded"}</div><div className="message-text">{m.text}</div>{m.role==="assistant"&&<button className="text-button" onClick={()=>copyAnswer(m.text)}>Copy answer</button>}{m.sources&&m.sources.length>0&&<details><summary>{m.sources.length} retrieved source excerpts</summary>{m.sources.map(s=><div className="source" key={s.id}><strong>[{s.id}] {s.title}</strong><p>{s.text}</p></div>)}</details>}</article>)}{busy&&<div className="thinking">Reading your knowledge…</div>}<div ref={bottom}/></div>}<form className="composer" onSubmit={e=>{e.preventDefault();send();}}><textarea aria-label="Your question" placeholder={docs.length?"Ask your knowledge anything…":"Add a document to start a conversation…"} value={input} maxLength={4000} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}}} disabled={!docs.length||busy}/><div className="composer-bottom"><span><BookOpen size={14}/>{docs.length} document{docs.length!==1?"s":""} in your knowledge</span><button aria-label="Send question" className="send" disabled={!input.trim()||!docs.length||busy}><Send size={18}/></button></div></form><p className="footnote">Answers can be wrong. Check the cited sources before relying on them.</p></div>}
- {tab==="Knowledge"&&<section className="panel"><div className="eyebrow">THE FOUNDATION OF YOUR ASSISTANT</div><h1>Make it knowledgeable.</h1><p className="intro">Add trusted information. Your assistant searches it before answering.</p><div className="info">Documents are saved in this browser. Relevant excerpts are sent to OpenAI when you ask a question. Adding documents does not fine-tune the model.</div><div className="knowledge-grid"><div className="card"><h2>{editing?"Edit document":"Add knowledge"}</h2><label>Document title<input value={title} maxLength={160} onChange={e=>setTitle(e.target.value)} placeholder="e.g. Product guide or support policies"/></label><label>Content<textarea rows={8} value={body} onChange={e=>setBody(e.target.value)} placeholder="Paste the information your assistant should use…"/></label><button className="primary" onClick={addDoc} disabled={busy||!title.trim()||!body.trim()}><Plus size={17}/>{editing?"Save changes":"Add document"}</button>{editing&&<button className="text-button" onClick={()=>{setEditing(null);setTitle("");setBody("");}}>Cancel editing</button>}<div className="upload"><label className="backup-import">Import knowledge backup<input type="file" accept=".json" disabled={busy} onChange={e=>{importJson(e.target.files?.[0],"knowledge");e.target.value="";}}/></label><label className="upload-label">Or upload text files<input type="file" accept=".txt,.md" multiple disabled={busy} onChange={e=>{upload(e.target.files);e.target.value="";}}/></label><small>TXT or Markdown · 20 documents maximum</small></div></div><div><div className="section-heading"><h2>Your library <span>{docs.length}</span></h2><button className="text-button" disabled={!docs.length} onClick={()=>download("grounded-knowledge.json",docs)}><Download size={16}/>Export</button></div><label>Search knowledge<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search titles and content"/></label>{docs.length>0&&!visibleDocs.length&&<p className="muted">No matching documents.</p>}{!docs.length?<div className="empty-library"><BookOpen size={30}/><h3>A fresh start.</h3><p>Add your first document or explore with fictional shop policies.</p><button className="secondary" disabled={busy} onClick={()=>{setDocs([sample]);setCases(examples);}}>Load example</button></div>:visibleDocs.map(d=><div className="doc" key={d.id}><FileText size={20}/><div><strong>{d.title}</strong><small>{d.text.length.toLocaleString()} characters</small><details><summary>Read document</summary><p>{d.text}</p></details></div><button className="text-button" disabled={busy} onClick={()=>{setEditing(d.id);setTitle(d.title);setBody(d.text);setNotice("Editing "+d.title+". Use Save changes when finished.");}}>Edit</button><button className="icon-button" aria-label={"Delete "+d.title} disabled={busy} onClick={()=>{setDocs(ds=>ds.filter(x=>x.id!==d.id));if(editing===d.id){setEditing(null);setTitle("");setBody("");}setResults([]);}}><Trash2 size={16}/></button></div>)}</div></div><div className="card retrieval-lab"><h2>Test knowledge search</h2><p className="muted">See which excerpts the assistant would read. This works without API credits and does not generate an AI answer.</p><label>Search question<input value={probe} maxLength={4000} onChange={e=>setProbe(e.target.value)} placeholder="Which information should the bot find?"/></label>{probe&&searchResults.length===0&&<p>No matching source excerpts. Add relevant knowledge or try more specific words.</p>}{searchResults.map((r:{id:number;title:string;text:string})=><details className="source" key={r.id}><summary>[{r.id}] {r.title}</summary><p>{r.text}</p></details>)}</div></section>}
- {tab==="Accuracy lab"&&<section className="panel"><div className="eyebrow">MEASURE. REVIEW. IMPROVE.</div><h1>Trust is earned.</h1><p className="intro">Test real questions against expected answers. Review the results, then improve your sources.</p><div className="metrics"><div><span>Test questions</span><strong>{cases.length}</strong></div><div><span>Reviewed answers</span><strong>{reviewed.length}<small> / {results.length}</small></strong></div><div><span>Human-reviewed pass rate</span><strong>{reviewed.length?Math.round(passes/reviewed.length*100)+"%":"—"}</strong></div></div><div className="info">Review coverage: {reviewed.length} of {results.filter(r=>!r.error).length} generated answers. This score describes only the answers you review in this run. It is not a general accuracy guarantee. Include unanswerable questions and keep a separate test set for changes.</div><div className="card"><h2>Add a test question</h2><label>Question<input value={q} onChange={e=>setQ(e.target.value)} maxLength={4000} placeholder="What might someone ask?"/></label><label>Expected answer<input value={a} onChange={e=>setA(e.target.value)} maxLength={4000} placeholder="What should a correct answer include?"/></label><button className="secondary" disabled={busy||!q.trim()||!a.trim()||cases.length>=20} onClick={()=>{setCases(c=>[...c,{question:q,expected:a}]);setQ("");setA("");setResults([]);}}>Add test</button></div><div className="suite-tools"><button className="secondary" disabled={!cases.length} onClick={()=>download("grounded-test-suite.json",{tests:cases})}>Export test suite</button><label>Import test suite<input type="file" accept=".json" disabled={busy} onChange={e=>{importJson(e.target.files?.[0],"tests");e.target.value="";}}/></label></div><div className="section-heading"><h2>Test suite</h2><div className="actions"><button className="text-button" disabled={!results.length||busy} onClick={()=>download("grounded-evaluation.json",{date:new Date().toISOString(),documentTitles:docs.map(d=>d.title),results})}><Download size={16}/>Export results</button><button className="primary" disabled={busy||!docs.length||!cases.length} onClick={evaluate}><FlaskConical size={16}/>{busy?"Running…":"Run tests"}</button></div></div>{!cases.length&&<p className="muted">No tests yet. Add a question and its expected answer above.</p>}{cases.map((c,i)=>{const r=results[i];return <div className="test" key={i}><div className="section-heading"><h3>{c.question}</h3><button className="icon-button" aria-label="Delete test" disabled={busy} onClick={()=>{setCases(cs=>cs.filter((_,n)=>n!==i));setResults([]);}}><Trash2 size={16}/></button></div><p><strong>Expected:</strong> {c.expected}</p>{r&&<><p className="test-answer">{r.error||r.answer}</p>{!r.error&&<div className="review"><span>Your review</span><button className={r.verdict===true?"selected-pass":"secondary"} onClick={()=>setResults(rs=>rs.map((x,n)=>n===i?{...x,verdict:true}:x))}><Check size={15}/>Pass</button><button className={r.verdict===false?"selected-fail":"secondary"} onClick={()=>setResults(rs=>rs.map((x,n)=>n===i?{...x,verdict:false}:x))}><X size={15}/>Needs improvement</button></div>}</>}</div>})}</section>}
- </div></main></div>;
+import { MessageSquare, Send, Sparkles, RotateCcw, ThumbsUp, ThumbsDown, X, Download, GraduationCap, Lock } from "lucide-react";
+
+type Source = { id: number; title: string; text: string };
+type Message = {
+  role: "user" | "assistant";
+  text: string;
+  question?: string;
+  sources?: Source[];
+  grounded?: boolean;
+  rated?: "up" | "down";
+  commenting?: boolean;
+  comment?: string;
+};
+type Status = { botName: string; provider: string | null; documents: number };
+
+export default function Home() {
+  const [status, setStatus] = useState<Status | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const bottom = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    fetch("/api/status")
+      .then((r) => r.json())
+      .then((s) => setStatus(s as Status))
+      .catch(() => setStatus({ botName: "Grounded", provider: null, documents: 0 }));
+  }, []);
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, busy]);
+
+  const ready = !!status && status.documents > 0;
+  const name = status?.botName || "Grounded";
+
+  async function send(question = input) {
+    if (!question.trim() || busy) return;
+    setError("");
+    setInput("");
+    setBusy(true);
+    const history = messages.slice(-6).map((m) => ({ role: m.role, content: m.text }));
+    setMessages((m) => [...m, { role: "user", text: question }]);
+    try {
+      const r = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question, history }),
+      });
+      const data = (await r.json()) as { answer: string; sources: Source[]; grounded: boolean; error?: string };
+      if (!r.ok) throw new Error(data.error || "Could not get an answer.");
+      setMessages((m) => [...m, { role: "assistant", text: data.answer, question, sources: data.sources, grounded: data.grounded }]);
+    } catch (e) {
+      setError((e as Error).message);
+      setMessages((m) => m.slice(0, -1));
+      setInput(question);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const patch = (i: number, p: Partial<Message>) => setMessages((ms) => ms.map((m, n) => (n === i ? { ...m, ...p } : m)));
+
+  async function rate(i: number, kind: "up" | "down", comment?: string) {
+    const m = messages[i];
+    try {
+      const r = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, question: m.question, answer: m.text, sources: m.sources, comment }),
+      });
+      if (!r.ok) throw new Error(((await r.json()) as { error?: string }).error || "Feedback failed.");
+      patch(i, { rated: kind, commenting: false });
+      setNotice(kind === "up" ? "Thanks! Glad that helped." : "Thanks — this goes to the review queue so the answer can be fixed.");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  function exportChat() {
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ date: new Date().toISOString(), messages }, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "chat.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  return (
+    <div className="shell">
+      <aside>
+        <Link className="brand" href="/">
+          <span className="brand-icon"><Sparkles size={21} /></span>
+          {name.toLowerCase()}<span className="brand-period">.</span>
+        </Link>
+        <div className="workspace">ASSISTANT</div>
+        <nav>
+          <button className="nav active"><MessageSquare size={19} />Chat</button>
+        </nav>
+        <div className="side-bottom">
+          <div className="tip">
+            <GraduationCap size={20} />
+            <strong>Help it learn.</strong>
+            <p>Rate answers with 👍 or 👎. Flagged answers are reviewed and turned into better knowledge.</p>
+          </div>
+          <a className="profile" href="/admin"><span><Lock size={15} /></span><div>Admin<small>Manage knowledge</small></div></a>
+        </div>
+      </aside>
+      <main>
+        <header>
+          <div>Chat<span className="slash">/</span><span className="muted">{name}</span></div>
+          <span className="status">
+            {!status ? "Connecting…" : !status.provider ? "AI setup needed" : `${status.documents} source${status.documents === 1 ? "" : "s"}`}
+          </span>
+        </header>
+        <div className="content">
+          {notice && <div className="notice" role="status">{notice}<button aria-label="Dismiss" onClick={() => setNotice("")}><X size={16} /></button></div>}
+          {error && <div className="error" role="alert">{error}<button aria-label="Dismiss" onClick={() => setError("")}><X size={16} /></button></div>}
+          <div className="chat">
+            <div className="chat-tools">
+              <span className="eyebrow">ANSWERS FROM CHECKED SOURCES</span>
+              <button className="text-button" disabled={!messages.length} onClick={exportChat}><Download size={15} />Export</button>
+              <button className="text-button" disabled={busy || !messages.length} onClick={() => { setMessages([]); setInput(""); setError(""); }}><RotateCcw size={15} />New chat</button>
+            </div>
+            {messages.length === 0 ? (
+              <div className="welcome">
+                <span className="hero-icon"><Sparkles size={32} /></span>
+                <div className="eyebrow">ASK ME ANYTHING IN MY KNOWLEDGE BASE</div>
+                <h1>Real answers.<br /><span>With sources you can check.</span></h1>
+                <p>I only answer from my knowledge base, and I cite where each fact came from.<br className="desktop" /> If I don&apos;t know, I&apos;ll say so.</p>
+                {status && !ready && <p className="muted"><br />The knowledge base is empty right now. The owner can add documents from the <a href="/admin"><u>admin page</u></a>.</p>}
+                {ready && (
+                  <div className="suggestions">
+                    {["What can you help me with?", "Give me a quick overview of what you know."].map((s) => (
+                      <button key={s} onClick={() => send(s)} disabled={busy}><MessageSquare size={18} />{s}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="messages" aria-live="polite">
+                {messages.map((m, i) => (
+                  <article key={i} className={m.role === "user" ? "message user" : "message"}>
+                    <div className="message-label">{m.role === "user" ? "You" : name}</div>
+                    <div className="message-text">{m.text}</div>
+                    {m.sources && m.sources.length > 0 && (
+                      <details>
+                        <summary>{m.sources.length} source excerpt{m.sources.length === 1 ? "" : "s"}</summary>
+                        {m.sources.map((s) => <div className="source" key={s.id}><strong>[{s.id}] {s.title}</strong><p>{s.text}</p></div>)}
+                      </details>
+                    )}
+                    {m.role === "assistant" && m.grounded && (
+                      <div className="rate">
+                        {m.rated ? (
+                          <span className="muted">{m.rated === "up" ? "You found this helpful." : "Flagged for review."}</span>
+                        ) : (
+                          <>
+                            <span className="muted">Was this right?</span>
+                            <button className="icon-button" aria-label="Helpful" onClick={() => rate(i, "up")}><ThumbsUp size={16} /></button>
+                            <button className="icon-button" aria-label="Not helpful" onClick={() => patch(i, { commenting: !m.commenting })}><ThumbsDown size={16} /></button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                    {m.commenting && !m.rated && (
+                      <div className="comment-box">
+                        <label>What was wrong? If you know the right answer, add it (optional).
+                          <textarea rows={3} maxLength={4000} value={m.comment || ""} onChange={(e) => patch(i, { comment: e.target.value })} />
+                        </label>
+                        <button className="secondary" onClick={() => rate(i, "down", m.comment)}>Send feedback</button>
+                      </div>
+                    )}
+                  </article>
+                ))}
+                {busy && <div className="thinking">Reading the sources…</div>}
+                <div ref={bottom} />
+              </div>
+            )}
+            <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+              <textarea
+                aria-label="Your question"
+                placeholder={ready ? "Ask a question…" : "Waiting for knowledge…"}
+                value={input}
+                maxLength={4000}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+                disabled={!ready || busy}
+              />
+              <div className="composer-bottom">
+                <span>Questions and ratings may be reviewed to improve answers.</span>
+                <button aria-label="Send question" className="send" disabled={!input.trim() || !ready || busy}><Send size={18} /></button>
+              </div>
+            </form>
+            <p className="footnote">Answers can be wrong. Check the cited sources before relying on them.</p>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
 }

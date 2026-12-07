@@ -1,63 +1,101 @@
-# Grounded chatbot
+# Grounded
 
-A private document-based AI chatbot with a knowledge library, source citations, and a human-reviewed accuracy lab.
+A public chatbot that answers **only from your own knowledge base**, cites its sources, says "I don't know" when the sources don't cover a question, and **keeps improving from visitor feedback**.
 
-## Start on this computer
+- **Public chat (`/`)**: anyone can ask questions. Answers come with numbered citations and the source excerpts, and visitors rate each answer with 👍 / 👎 (plus an optional correction).
+- **Admin (`/admin`)**: protected by a token. You manage the knowledge base, review feedback and run an accuracy test suite.
+- **Runs on Cloudflare's free plan**: a Worker, a D1 database with full-text search, and Workers AI (Llama 3.3 70B). An OpenAI key is optional.
 
-Run `Start-Chatbot.ps1` in PowerShell from this folder. Open http://127.0.0.1:5173/. Keep the process running while using the app; Ctrl+C stops it.
+## How it keeps getting better
 
-The API key was securely saved to `.env.local`, which is ignored by Git. Never share that file. The app sends requests from the server; it does not put the key in browser code.
+```
+ visitor asks ──► full-text search over your knowledge ──► model answers from excerpts only, with [1] [2] citations
+      │                                   │
+      │ 👎 + "the right answer is…"       │ nothing found → logged as "Couldn't answer"
+      ▼                                   ▼
+            Admin → Improve inbox: write the correct answer once, click Teach
+                     ├─► saved as a new knowledge entry  (the bot answers correctly from now on)
+                     └─► saved as a regression test      (Accuracy lab shows if it ever breaks)
+```
 
-## Current status
+This is **retrieval-based learning**, not fine-tuning. Every improvement is a readable, editable document, so you can see exactly why the bot says what it says, and correct or delete it. It also avoids training the model on unreviewed public input. Nothing a visitor types changes the bot until you approve it in the inbox.
 
-- Production build and TypeScript check passed.
-- Eleven automated tests passed (retrieval, validation, missing knowledge, API request grounding, citation IDs, and billing errors).
-- Browser checks passed for example loading, document creation/deletion, persistence, navigation, and chat error handling.
-- A real OpenAI API request returned `billing_not_active`. No successful model answers or model accuracy score have been measured.
-- This is currently a local app. A private Sites project is registered, but production publication and its secret configuration remain unfinished.
+## Deploy (about 5 minutes, free)
 
-Activate API billing at https://platform.openai.com/settings/organization/billing. ChatGPT subscriptions and API billing are separate. The model is configurable using OPENAI_MODEL; the current default is gpt-6.2-sol. gpt-6-luna is an alternative for simple starter experiments. Model access must be verified after billing is active.
+You need Node.js 22.13 or later and a free Cloudflare account.
 
-## Use
+```bash
+git clone https://github.com/chiru-6/grounded-chatbot
+cd grounded-chatbot
+npm install
+npm run setup
+```
 
-1. Open Knowledge. Paste trusted text or upload TXT/Markdown files. PDF import is not implemented.
-2. Ask questions in Chat. Expand retrieved excerpts and check the numbered citations.
-3. In Accuracy lab, add representative questions and expected answers. Include questions whose answers are absent from the documents.
-4. Run the suite, manually review each answer, mark Pass or Needs improvement, and export results.
-5. Improve incomplete or conflicting source documents, then rerun a separate held-out test set. Do not use the same examples to both tune and claim general accuracy.
+`npm run setup` does the following:
+1. Opens a browser so you can sign in to Cloudflare (`wrangler login`).
+2. Creates the `grounded-db` D1 database and writes its ID into `wrangler.jsonc` (commit that change).
+3. Builds and deploys the Worker.
+4. Generates an **admin token**, stores it as a Cloudflare secret, and prints it **once**. Save it somewhere safe.
 
-Documents and test definitions persist in this browser only. Save chat stores up to 10 conversations locally; saved chats can be reopened or deleted. Export chats and evaluation results for longer-term backup. Knowledge and test-suite JSON files can be imported; imports merge and skip exact duplicates already present. Document editing and full-text search are available. Test knowledge search shows retrieved excerpts without an API call.
+It prints your live URL, for example `https://grounded-chatbot.<you>.workers.dev`. Open `/admin`, sign in with the token and add your knowledge. The public chat unlocks once there's at least one document.
 
-## Accuracy approach and limitations
+Later deploys: `npm run deploy`. The database schema is created automatically, so there are no migrations to run.
 
-This version retrieves source excerpts and prompts a pretrained model to answer only from those excerpts. It does not train or fine-tune model weights. No custom training data was supplied. An accuracy guarantee would be misleading.
+### Optional settings
 
-Small libraries are sent in full (up to eight excerpts). Larger libraries use lexical ranking with overlapping chunks. Retrieval may miss paraphrases or facts; future improvements can add semantic embeddings and reranking. Prompt-injection resistance is instructed but not guaranteed. Citation validation verifies source IDs, not whether the cited excerpt supports every claim. Human review remains necessary.
+| What | How |
+|---|---|
+| Use OpenAI instead of Workers AI | `npx wrangler secret put OPENAI_API_KEY` (requires active API billing). The model is set with `OPENAI_MODEL` in `wrangler.jsonc`. |
+| Change the free model | `WORKERS_AI_MODEL` in `wrangler.jsonc` |
+| Bot name | `BOT_NAME` in `wrangler.jsonc` |
+| Daily answer cap (protects quota/bill) | `MAX_DAILY_ANSWERS` (default 500 per UTC day) |
+| Per-visitor rate limit | `ratelimits` in `wrangler.jsonc` (default 10 questions/minute) |
+| Rotate the admin token | `npx wrangler secret put ADMIN_TOKEN` |
+| Custom domain | Cloudflare dashboard → Workers → grounded-chatbot → Settings → Domains |
 
-Limits: 20 documents, 80,000 characters each, 200,000 characters total; 4,000-character questions. No cross-device sync or multi-user deployment is implemented. Hosted routes require the Sites authenticated-user header. Keep any hosted deployment owner-private until access control and cost limits have been designed for additional users.
+Workers AI's free allowance is 10,000 "neurons" a day. If it runs out, visitors see a "try again tomorrow" message, and you aren't charged on the free plan.
 
-## Checks
+## Using the admin page
 
-- `node --test tests/*.test.mjs`
-- `node node_modules/typescript/bin/tsc --noEmit`
-- `npm run build`
-- After billing is active: `node --env-file=.env.local scripts/evaluate-live.mjs`
+- **Knowledge**: paste text, upload `.txt`/`.md` files, import/export JSON backups, edit and delete documents. "Test knowledge search" shows which excerpts the bot would read for a question, without calling the AI.
+- **Improve**: the feedback inbox, with three kinds of item:
+  - *Wrong or unhelpful*: a 👎 with the visitor's comment. Write the correct answer, then click **Teach**.
+  - *Couldn't answer*: questions where search found nothing. These are your best guide to what knowledge to add next.
+  - *Helpful*: 👍 answers. Click **Teach** with only "Add as test" ticked to lock in good behaviour.
+- **Accuracy lab**: run every saved test question through the bot after you change the knowledge, mark each answer Pass or Needs improvement, and export the results. Admin test runs don't count toward rate limits or the daily cap.
 
-The live evaluation writes evaluation-results.json and requires human review; it does not label model output as correct automatically.
+## Local development
 
-## Runtime
+```bash
+cp .dev.vars.example .dev.vars   # set ADMIN_TOKEN; FAKE_AI=1 for offline use
+npm run dev:offline              # http://localhost:5173 (no Cloudflare login; fake model quotes the top excerpt)
+npm run dev                      # same, but with real Workers AI (needs `npx wrangler login`)
+npm test && npm run typecheck && npm run lint
+```
 
-The starter requires Node >=22.13. A compatible Node binary is installed locally under node_modules/node/bin/node.exe on this machine. On a new computer, install a current compatible Node release, run npm install --include=optional, and configure an ignored .env.local securely.
+## Architecture
 
-The OpenAI integration uses the Responses API: https://developers.openai.com/api/reference/resources/responses/methods/create
+| Piece | File |
+|---|---|
+| Worker API (public + admin routes, auth, rate limiting) | `worker/index.ts` |
+| D1 schema, FTS5 search, feedback, tests, usage counter | `worker/db.ts` |
+| Chunking, prompts, citation checks, OpenAI / Workers AI providers | `lib/grounding.mjs` |
+| Public chat UI | `app/page.tsx` |
+| Admin UI | `app/admin/page.tsx` |
+| Cloudflare config | `wrangler.jsonc` |
 
-## New features
+Security notes:
+- Admin routes need `Authorization: Bearer <ADMIN_TOKEN>`. The comparison is constant-time, and failed attempts are rate-limited.
+- Cross-origin POSTs are rejected.
+- Request bodies are size-capped and validated field by field.
+- Retrieved text is passed to the model as untrusted data, and citations to sources that don't exist are stripped.
+- Prompt-injection resistance is best-effort, not guaranteed.
 
-- Edit source documents in place and search titles/content.
-- Import exported knowledge JSON and test-suite JSON with size/schema validation.
-- Save, reload, delete, and export conversations; copy individual answers.
-- Preview source retrieval without API billing. This is a search result, not an AI answer.
-- More robust lexical retrieval: Unicode normalization, English plural normalization, precomputed term frequencies, and library-relative length normalization.
-- Evaluation review coverage distinguishes reviewed answers from all generated answers.
+Limits: 500 documents, 80,000 characters each, 5,000,000 characters in total. Questions can be up to 4,000 characters, and the test suite holds up to 200 tests.
 
-No new model training was performed: a subject and trusted training data are still needed. Existing fictional shop examples are demonstration data only. The latest live API check returned billing_not_active; no further live model requests were made during this feature update.
+## Ideas for next steps
+
+- Semantic search (Workers AI embeddings + Vectorize) alongside full-text search, to catch paraphrases.
+- PDF import.
+- An LLM-as-judge option in the Accuracy lab to pre-score answers before human review.
+- Export reviewed Q&A pairs as a fine-tuning dataset once there are a few hundred.
