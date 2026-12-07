@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   BookOpen, FlaskConical, Inbox, Plus, Trash2, Sparkles, FileText, Check, X, Download, LogOut, ThumbsDown, ThumbsUp, HelpCircle, ExternalLink,
-} from "lucide-react";
+} from "@/components/icons";
 import { parseCases, parseKnowledge } from "../../lib/imports.mjs";
 
 type DocRow = { id: number; title: string; source: string; chars: number; updated_at: string };

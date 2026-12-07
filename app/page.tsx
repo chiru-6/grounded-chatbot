@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { MessageSquare, Send, Sparkles, RotateCcw, ThumbsUp, ThumbsDown, X, Download, GraduationCap, Lock } from "lucide-react";
+import { MessageSquare, Send, Sparkles, RotateCcw, ThumbsUp, ThumbsDown, X, Download, GraduationCap, Lock } from "@/components/icons";
 
 type Source = { id: number; title: string; text: string };
 type Message = {
