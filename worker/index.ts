@@ -40,12 +40,24 @@ function provider(env: Env) {
 /** Model for questions the knowledge base doesn't cover. GENERAL_ANSWERS="off" disables it. */
 function fallbackProvider(env: Env) {
   if (env.GENERAL_ANSWERS === "off") return null;
-  if (env.FALLBACK_API_KEY)
+  const primary = provider(env);
+  if (env.FALLBACK_API_KEY) {
+    const external = chatCompletionsCompleter(env.FALLBACK_BASE_URL || "https://api.openai.com/v1", env.FALLBACK_API_KEY, env.FALLBACK_MODEL || "gpt-4o-mini");
     return {
       name: "fallback-api",
-      complete: chatCompletionsCompleter(env.FALLBACK_BASE_URL || "https://api.openai.com/v1", env.FALLBACK_API_KEY, env.FALLBACK_MODEL || "gpt-4o-mini"),
+      // If the external provider fails (bad key, wrong URL/model, quota), use the main model instead of erroring.
+      complete: async (args: { instructions: string; messages: { role: string; content: string }[] }) => {
+        try {
+          return await external(args);
+        } catch (e) {
+          console.error("Fallback API failed, using main model:", (e as Error).message);
+          if (!primary) throw e;
+          return primary.complete(args);
+        }
+      },
     };
-  return provider(env);
+  }
+  return primary;
 }
 
 async function readJson(request: Request, maxBytes: number): Promise<any> {

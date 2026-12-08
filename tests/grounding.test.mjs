@@ -130,3 +130,11 @@ test("OpenAI-compatible fallback calls /chat/completions with a system prompt", 
   });
   assert.equal(await complete({ instructions: "sys", messages: [{ role: "user", content: "q" }] }), "hi");
 });
+
+test("Gemini endpoint gets low reasoning effort; empty replies are errors", async () => {
+  const complete = chatCompletionsCompleter("https://generativelanguage.googleapis.com/v1beta/openai", "k", "gemini-x", async (url, opts) => {
+    assert.equal(JSON.parse(opts.body).reasoning_effort, "low");
+    return Response.json({ choices: [{ message: { content: "" } }] });
+  });
+  await assert.rejects(() => complete({ instructions: "s", messages: [] }), /empty/);
+});

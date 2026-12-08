@@ -41,8 +41,8 @@
     "GENERAL_ANSWERS": "on",
     // Optional other provider for those general answers (any OpenAI-compatible API).
     // Put the key in a secret: npx wrangler secret put FALLBACK_API_KEY
-    // Without a key, the free Workers AI model above is used.
-    "FALLBACK_BASE_URL": "https://api.openai.com/v1",
-    "FALLBACK_MODEL": "gpt-4o-mini"
+    // Without a key (or if the provider fails), the free Workers AI model above is used.
+    "FALLBACK_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "FALLBACK_MODEL": "gemini-3.8-flash"
   }
 }
