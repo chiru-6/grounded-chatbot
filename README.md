@@ -59,7 +59,7 @@ Workers AI's free allowance is 10,000 "neurons" a day. If it runs out, visitors 
 
 ## Using the admin page
 
-- **Knowledge**: paste text, upload `.txt`/`.md` files, import/export JSON backups, edit and delete documents. "Test knowledge search" shows which excerpts the bot would read for a question, without calling the AI.
+- **Knowledge**: drag in **PDF and Word (.docx)** files (or `.txt`/`.md`, up to 25 MB each), paste text, import/export JSON backups, edit and delete documents. Text is extracted in your browser, and long files are split into parts automatically. Scanned PDFs without selectable text and old `.doc` files aren't supported. "Test knowledge search" shows which excerpts the bot would read for a question, without calling the AI.
 - **Improve**: the feedback inbox, with three kinds of item:
   - *Wrong or unhelpful*: a 👎 with the visitor's comment. Write the correct answer, then click **Teach**.
   - *Couldn't answer*: questions where search found nothing. These are your best guide to what knowledge to add next.
@@ -98,6 +98,5 @@ Limits: 500 documents, 80,000 characters each, 5,000,000 characters in total. Qu
 ## Ideas for next steps
 
 - Semantic search (Workers AI embeddings + Vectorize) alongside full-text search, to catch paraphrases.
-- PDF import.
 - An LLM-as-judge option in the Accuracy lab to pre-score answers before human review.
 - Export reviewed Q&A pairs as a fine-tuning dataset once there are a few hundred.

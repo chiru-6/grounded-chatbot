@@ -20,3 +20,16 @@ label.check input{width:auto;margin:0}
 .test h3{margin:10px 0}
 .doc .text-button{padding:6px 0}
 button.profile{width:100%;justify-content:flex-start;text-align:left}
+
+.dropzone{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:30px 18px;margin:0 0 14px;border:2px dashed var(--line);border-radius:12px;background:var(--soft,#eef5f1);color:var(--accent);cursor:pointer;font-weight:400;transition:border-color .15s,background .15s}
+.dropzone:hover,.dropzone.dragging{border-color:var(--accent);background:white}
+.dropzone strong{font-size:16px;color:var(--ink,#1d2b36)}
+.dropzone span{font-size:13px;color:var(--muted)}
+.dropzone input{position:absolute;width:1px;height:1px;opacity:0}
+.upload-list{list-style:none;padding:0;margin:0 0 14px;display:grid;gap:6px}
+.upload-list li{display:flex;align-items:center;gap:8px;font-size:13px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:white}
+.upload-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.upload-state{flex-shrink:0;color:var(--muted);text-align:right;max-width:60%}
+.upload-done .upload-state{color:var(--accent)}
+.upload-error .upload-state{color:#9f3a2d}
+.knowledge-grid>div>.card+.card{margin-top:18px}

@@ -58,6 +58,12 @@ export async function getDocument(db: D1Database, id: number) {
   return db.prepare(`SELECT id, title, text, source, created_at, updated_at FROM documents WHERE id = ?`).bind(id).first();
 }
 
+/** Id of an identical existing document (same title and text), compared inside D1. */
+export async function findDuplicate(db: D1Database, doc: DocInput) {
+  const row = await db.prepare(`SELECT id FROM documents WHERE title = ? AND text = ? LIMIT 1`).bind(doc.title, doc.text).first<{ id: number }>();
+  return row?.id ?? null;
+}
+
 export async function exportDocuments(db: D1Database) {
   const { results } = await db.prepare(`SELECT title, text, source FROM documents ORDER BY id`).all();
   return results;

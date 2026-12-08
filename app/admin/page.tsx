@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
-  BookOpen, FlaskConical, Inbox, Plus, Trash2, Sparkles, FileText, Check, X, Download, LogOut, ThumbsDown, ThumbsUp, HelpCircle, ExternalLink,
+  BookOpen, FlaskConical, Inbox, Plus, Trash2, Sparkles, FileText, Upload as UploadIcon, Check, X, Download, LogOut, ThumbsDown, ThumbsUp, HelpCircle, ExternalLink,
 } from "@/components/icons";
 import { parseCases, parseKnowledge } from "../../lib/imports.mjs";
 
@@ -92,7 +92,7 @@ export default function Admin() {
     return (
       <div className="login">
         <form className="card" onSubmit={signIn}>
-          <Link className="brand" href="/"><span className="brand-icon"><Sparkles size={21} /></span>grounded<span className="brand-period">.</span></Link>
+          <Link className="brand" href="/" prefetch={false}><span className="brand-icon"><Sparkles size={21} /></span>grounded<span className="brand-period">.</span></Link>
           <h2 style={{ marginTop: 28 }}>Admin sign-in</h2>
           <label>Admin token<input type="password" autoComplete="current-password" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} /></label>
           <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />Remember on this device</label>
@@ -112,7 +112,7 @@ export default function Admin() {
   return (
     <div className="shell">
       <aside>
-        <Link className="brand" href="/"><span className="brand-icon"><Sparkles size={21} /></span>grounded<span className="brand-period">.</span></Link>
+        <Link className="brand" href="/" prefetch={false}><span className="brand-icon"><Sparkles size={21} /></span>grounded<span className="brand-period">.</span></Link>
         <div className="workspace">ADMIN</div>
         <nav>
           {tabs.map(({ name, icon: Icon, count }) => (
@@ -251,24 +251,52 @@ function Knowledge({ api, run, busy }: { api: Api; run: Run; busy: boolean }) {
     await load();
   }, "Knowledge saved. New answers will use it.");
 
-  const upload = (files: FileList | null) => run(async () => {
-    if (!files) return;
-    const documents = [];
-    for (const f of Array.from(files)) {
-      if (!/\.(txt|md)$/i.test(f.name) || f.size > 200_000) throw new Error("Choose .txt or .md files smaller than 200 KB.");
-      const text = await f.text();
-      if (text.trim()) documents.push({ title: f.name.slice(0, 160), text });
+  type UploadRow = { name: string; state: "waiting" | "reading" | "saving" | "done" | "skipped" | "error"; detail?: string };
+  const [uploads, setUploads] = useState<UploadRow[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const setRow = (i: number, row: Partial<UploadRow>) => setUploads((u) => u.map((r, n) => (n === i ? { ...r, ...row } : r)));
+
+  /** Save documents one request at a time (keeps each Worker request small and fast). */
+  async function saveDocs(docs: { title: string; text: string }[], source: string) {
+    let added = 0;
+    let skipped = 0;
+    for (const d of docs) {
+      const r = await api<{ duplicate?: boolean }>("/documents", { method: "POST", json: { ...d, source } });
+      if (r.duplicate) skipped++;
+      else added++;
     }
-    const r = await api<{ added: number; skipped: number }>("/documents/import", { method: "POST", json: { documents: parseKnowledge({ documents }) } });
-    await load();
-    if (r.skipped) throw new Error(`Added ${r.added}; skipped ${r.skipped} exact duplicates.`);
-  }, "Files added.");
+    return { added, skipped };
+  }
+
+  const upload = (files: FileList | File[] | null) => {
+    const list = Array.from(files || []);
+    if (!list.length) return;
+    setUploads(list.map((f) => ({ name: f.name, state: "waiting" })));
+    return run(async () => {
+      const { extractText, splitIntoDocuments, titleFromFile } = await import("../../lib/extract");
+      let ok = 0;
+      for (const [i, f] of list.entries()) {
+        try {
+          setRow(i, { state: "reading" });
+          const text = await extractText(f);
+          const docs = splitIntoDocuments(titleFromFile(f.name), text);
+          setRow(i, { state: "saving", detail: `${text.length.toLocaleString()} characters${docs.length > 1 ? ` in ${docs.length} parts` : ""}` });
+          const r = await saveDocs(docs, "upload");
+          setRow(i, r.added ? { state: "done" } : { state: "skipped", detail: "already in the library" });
+          ok += r.added ? 1 : 0;
+          await load();
+        } catch (e) {
+          setRow(i, { state: "error", detail: (e as Error).name === "ExtractError" ? "this file " + (e as Error).message : (e as Error).message });
+        }
+      }
+      if (!ok && list.length) throw new Error("No new documents were added. See the upload list for details.");
+    }, `Uploaded. New answers will use these documents.`);
+  };
 
   const importJson = (file?: File) => run(async () => {
     if (!file) return;
     if (file.size > 6_000_000) throw new Error("Choose a JSON file smaller than 6 MB.");
-    const documents = parseKnowledge(await file.text());
-    const r = await api<{ added: number; skipped: number }>("/documents/import", { method: "POST", json: { documents } });
+    const r = await saveDocs(parseKnowledge(await file.text()), "import");
     await load();
     setTimeout(() => alert(`Imported ${r.added} documents; skipped ${r.skipped} duplicates.`));
   });
@@ -293,16 +321,45 @@ function Knowledge({ api, run, busy }: { api: Api; run: Run; busy: boolean }) {
       <h1>Make it knowledgeable.</h1>
       <p className="intro">Everything here is shared by every visitor. The bot searches this library before answering and cites what it used.</p>
       <div className="knowledge-grid">
-        <div className="card">
-          <h2>{editing ? "Edit document" : "Add knowledge"}</h2>
-          <label>Title<input value={title} maxLength={160} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Course FAQ, Product guide" /></label>
-          <label>Content<textarea rows={9} value={body} maxLength={80000} onChange={(e) => setBody(e.target.value)} placeholder="Paste trusted information…" /></label>
-          <button className="primary" onClick={save} disabled={busy || !title.trim() || !body.trim()}><Plus size={17} />{editing ? "Save changes" : "Add document"}</button>
-          {editing && <button className="text-button" onClick={() => { setEditing(null); setTitle(""); setBody(""); }}>Cancel editing</button>}
-          <div className="upload">
-            <label className="upload-label">Upload text files<input type="file" accept=".txt,.md" multiple disabled={busy} onChange={(e) => { upload(e.target.files); e.target.value = ""; }} /></label>
-            <label className="backup-import">Import knowledge backup (JSON)<input type="file" accept=".json" disabled={busy} onChange={(e) => { importJson(e.target.files?.[0]); e.target.value = ""; }} /></label>
-            <small>TXT or Markdown · up to 80,000 characters per document</small>
+        <div>
+          <div className="card">
+            <h2>Upload documents</h2>
+            <label
+              className={dragging ? "dropzone dragging" : "dropzone"}
+              onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => { e.preventDefault(); setDragging(false); if (!busy) upload(e.dataTransfer.files); }}
+            >
+              <UploadIcon size={28} />
+              <strong>Drop PDF or Word files here</strong>
+              <span>or click to choose · PDF, DOCX, TXT, MD · up to 25 MB each</span>
+              <input type="file" accept={".pdf,.docx,.txt,.md"} multiple disabled={busy} onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
+            </label>
+            {uploads.length > 0 && (
+              <ul className="upload-list">
+                {uploads.map((u, i) => (
+                  <li key={i} className={"upload-" + u.state}>
+                    <FileText size={16} />
+                    <span className="upload-name">{u.name}</span>
+                    <span className="upload-state">
+                      {{ waiting: "Waiting", reading: "Reading…", saving: "Saving…", done: "Added", skipped: "Skipped", error: "Failed" }[u.state]}
+                      {u.detail && <small> · {u.detail}</small>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <small className="muted">Scanned PDFs (photos of pages) have no selectable text and can&apos;t be read. Long documents are split into parts automatically.</small>
+          </div>
+          <div className="card">
+            <h2>{editing ? "Edit document" : "Or paste text"}</h2>
+            <label>Title<input value={title} maxLength={160} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Course FAQ, Product guide" /></label>
+            <label>Content<textarea rows={7} value={body} maxLength={80000} onChange={(e) => setBody(e.target.value)} placeholder="Paste trusted information…" /></label>
+            <button className="primary" onClick={save} disabled={busy || !title.trim() || !body.trim()}><Plus size={17} />{editing ? "Save changes" : "Add document"}</button>
+            {editing && <button className="text-button" onClick={() => { setEditing(null); setTitle(""); setBody(""); }}>Cancel editing</button>}
+            <div className="upload">
+              <label className="backup-import">Import knowledge backup (JSON)<input type="file" accept=".json" disabled={busy} onChange={(e) => { importJson(e.target.files?.[0]); e.target.value = ""; }} /></label>
+            </div>
           </div>
         </div>
         <div>
@@ -317,7 +374,7 @@ function Knowledge({ api, run, busy }: { api: Api; run: Run; busy: boolean }) {
               <FileText size={20} />
               <div>
                 <strong>{d.title}</strong>
-                <small>{d.chars.toLocaleString()} characters · {d.source === "feedback" ? "learned from feedback" : d.source}</small>
+                <small>{d.chars.toLocaleString()} characters · {d.source === "feedback" ? "learned from feedback" : d.source === "upload" ? "uploaded file" : d.source}</small>
                 <button className="text-button" onClick={() => read(d.id)}>{open[d.id] !== undefined ? "Hide" : "Read"}</button>
                 {open[d.id] !== undefined && <p>{open[d.id]}</p>}
               </div>

@@ -130,15 +130,18 @@ async function adminRoute(request: Request, env: Env, path: string) {
 
   if (r === "/documents" && m === "GET") return json({ documents: await store.listDocuments(db) });
   if (r === "/documents" && m === "POST") {
-    const d = await readJson(request, 200_000);
-    const [id] = await store.createDocuments(db, [validateDocument(d)], d.source === "feedback" ? "feedback" : "manual");
+    const d = await readJson(request, 400_000);
+    const doc = validateDocument(d);
+    const existing = await store.findDuplicate(db, doc);
+    if (existing) return json({ id: existing, duplicate: true });
+    const source = ["feedback", "upload"].includes(d.source) ? d.source : "manual";
+    const [id] = await store.createDocuments(db, [doc], source);
     return json({ id }, 201);
   }
   if (r === "/documents/import" && m === "POST") {
     const docs = parseKnowledge(await readJson(request, 6_000_000));
-    const existing = await store.exportDocuments(db);
-    const seen = new Set(existing.map((d: any) => d.title + "\u0000" + d.text));
-    const fresh = docs.filter((d) => !seen.has(d.title + "\u0000" + d.text));
+    const fresh = [];
+    for (const d of docs) if (!(await store.findDuplicate(db, d))) fresh.push(d);
     await store.createDocuments(db, fresh, "import");
     return json({ added: fresh.length, skipped: docs.length - fresh.length });
   }

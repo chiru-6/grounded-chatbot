@@ -93,7 +93,7 @@ export default function Home() {
   return (
     <div className="shell">
       <aside>
-        <Link className="brand" href="/">
+        <Link className="brand" href="/" prefetch={false}>
           <span className="brand-icon"><Sparkles size={21} /></span>
           {name.toLowerCase()}<span className="brand-period">.</span>
         </Link>
