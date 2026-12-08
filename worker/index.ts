@@ -50,7 +50,7 @@ function fallbackProvider(env: Env) {
         try {
           return await external(args);
         } catch (e) {
-          console.error("Fallback API failed, using main model:", (e as Error).message);
+          console.error("Fallback API failed, using main model:", (e as Error).name === "TimeoutError" ? "timed out after 20s" : (e as Error).message);
           if (!primary) throw e;
           return primary.complete(args);
         }

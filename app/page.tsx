@@ -178,7 +178,7 @@ export default function Home() {
                     )}
                   </article>
                 ))}
-                {busy && <div className="thinking">Reading the sources…</div>}
+                {busy && <div className="thinking">Thinking… this can take up to 30 seconds.</div>}
                 <div ref={bottom} />
               </div>
             )}
