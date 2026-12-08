@@ -57,10 +57,10 @@ if (config.includes(PLACEHOLDER)) {
 } else console.log("Already configured.");
 
 step("Building and deploying");
-const deploy = spawnSync("npm run deploy", { shell: true, encoding: "utf8", stdio: ["inherit", "pipe", "inherit"] });
-process.stdout.write(deploy.stdout || "");
+// Fully interactive, so wrangler can ask you to pick a workers.dev subdomain on first deploy.
+const deploy = spawnSync("npm run deploy", { shell: true, stdio: "inherit" });
 if (deploy.status !== 0) fail("Deploy failed (see above).");
-const url = (deploy.stdout || "").match(/https:\/\/[^\s]+\.workers\.dev/)?.[0];
+const url = null; // printed by wrangler above
 
 step("Setting the admin token");
 const secrets = run("npx wrangler secret list", { capture: true }).out;
