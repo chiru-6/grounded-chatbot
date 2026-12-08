@@ -10,5 +10,9 @@ declare namespace Cloudflare {
     MAX_DAILY_ANSWERS?: string;
     BOT_NAME?: string;
     FAKE_AI?: string;
+    GENERAL_ANSWERS?: string;
+    FALLBACK_API_KEY?: string;
+    FALLBACK_BASE_URL?: string;
+    FALLBACK_MODEL?: string;
   }
 }

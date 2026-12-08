@@ -35,6 +35,14 @@
     "MAX_DAILY_ANSWERS": "500",
     "WORKERS_AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     "OPENAI_MODEL": "gpt-6.2-sol",
-    "BOT_NAME": "Grounded"
+    "BOT_NAME": "Grounded",
+    // When the knowledge base doesn't cover a question, answer from general AI knowledge
+    // (clearly labelled in the chat). Set to "off" to only ever answer from your documents.
+    "GENERAL_ANSWERS": "on",
+    // Optional other provider for those general answers (any OpenAI-compatible API).
+    // Put the key in a secret: npx wrangler secret put FALLBACK_API_KEY
+    // Without a key, the free Workers AI model above is used.
+    "FALLBACK_BASE_URL": "https://api.openai.com/v1",
+    "FALLBACK_MODEL": "gpt-4o-mini"
   }
 }

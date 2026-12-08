@@ -10,7 +10,7 @@ type DocRow = { id: number; title: string; source: string; chars: number; update
 type Feedback = { id: number; kind: "up" | "down" | "gap"; question: string; answer: string | null; comment: string | null; status: string; created_at: string };
 type Test = { id: number; question: string; expected: string };
 type Result = { id: number; answer: string; error?: string; verdict?: boolean };
-type Stats = { documents: number; chars: number; newFeedback: Record<string, number>; answersToday: number; tests: number; provider: string | null };
+type Stats = { documents: number; chars: number; newFeedback: Record<string, number>; answersToday: number; tests: number; provider: string | null; fallback: string | null };
 type Source = { id: number; title: string; text: string };
 
 const TOKEN_KEY = "grounded-admin-token";
@@ -129,7 +129,7 @@ export default function Admin() {
       <main>
         <header>
           <div>{tab}<span className="slash">/</span><span className="muted">Admin</span></div>
-          <span className="status">{stats ? `${stats.answersToday} answers today · ${stats.provider ?? "no AI configured"}` : "Loading…"}</span>
+          <span className="status">{stats ? `${stats.answersToday} answers today · ${stats.provider ?? "no AI configured"}${stats.fallback ? " · general answers on" : " · general answers off"}` : "Loading…"}</span>
         </header>
         <div className="content">
           {notice && <div className="notice" role="status">{notice}<button aria-label="Dismiss" onClick={() => setNotice("")}><X size={16} /></button></div>}
@@ -168,7 +168,7 @@ function Improve({ api, run, busy, stats }: { api: Api; run: Run; busy: boolean;
   const draft = (f: Feedback) => drafts[f.id] ?? { answer: f.kind === "up" ? f.answer || "" : f.comment || "", knowledge: f.kind !== "up", test: true };
   const setDraft = (f: Feedback, p: Partial<ReturnType<typeof draft>>) => setDrafts((d) => ({ ...d, [f.id]: { ...draft(f), ...p } }));
 
-  const label = { down: ["Wrong or unhelpful", ThumbsDown], gap: ["Couldn't answer", HelpCircle], up: ["Helpful", ThumbsUp] } as const;
+  const label = { down: ["Wrong or unhelpful", ThumbsDown], gap: ["Not in knowledge", HelpCircle], up: ["Helpful", ThumbsUp] } as const;
 
   return (
     <section className="panel">
@@ -181,7 +181,7 @@ function Improve({ api, run, busy, stats }: { api: Api; run: Run; busy: boolean;
       {stats && (
         <div className="metrics">
           <div><span>Flagged answers</span><strong>{stats.newFeedback.down}</strong></div>
-          <div><span>Unanswered questions</span><strong>{stats.newFeedback.gap}</strong></div>
+          <div><span>Not in knowledge</span><strong>{stats.newFeedback.gap}</strong></div>
           <div><span>Helpful ratings</span><strong>{stats.newFeedback.up}</strong></div>
         </div>
       )}
@@ -201,7 +201,7 @@ function Improve({ api, run, busy, stats }: { api: Api; run: Run; busy: boolean;
               <small className="muted">{new Date(f.created_at + "Z").toLocaleString()} · {f.status}</small>
             </div>
             <h3>{f.question}</h3>
-            {f.answer && <p className="test-answer">{f.answer}</p>}
+            {f.answer && <p className="test-answer">{f.kind === "gap" && <strong>General AI answered: </strong>}{f.answer}</p>}
             {f.comment && <p><strong>Visitor said:</strong> {f.comment}</p>}
             {f.status === "new" && (
               <>

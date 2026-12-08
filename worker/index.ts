@@ -9,6 +9,7 @@ import {
   validateDocument,
   validateQuestion,
   workersAiCompleter,
+  chatCompletionsCompleter,
 } from "../lib/grounding.mjs";
 import { parseCases, parseKnowledge } from "../lib/imports.mjs";
 import * as store from "./db";
@@ -21,10 +22,30 @@ const json = (body: unknown, status = 200) =>
 function provider(env: Env) {
   // Offline development only: answers by quoting the best excerpt, so the UI can be tested without any AI account.
   if (env.FAKE_AI === "1")
-    return { name: "fake (offline dev)", complete: async ({ messages }: { messages: { content: string }[] }) => "From the sources: " + JSON.parse(messages.at(-1)!.content).source_excerpts[0].text.slice(0, 300) + " [1]" };
+    return {
+      name: "fake (offline dev)",
+      complete: async ({ instructions, messages }: { instructions: string; messages: { content: string }[] }) => {
+        if (instructions.includes("general knowledge")) return "General answer (fake): " + messages.at(-1)!.content;
+        const p = JSON.parse(messages.at(-1)!.content);
+        const words = String(p.question).toLowerCase().match(/[a-z]{4,}/g) || [];
+        const hit = p.source_excerpts.find((s: { text: string }) => words.some((w) => s.text.toLowerCase().includes(w)));
+        return hit ? "From the sources: " + hit.text.slice(0, 300) + " [1]" : "NOT_IN_SOURCES";
+      },
+    };
   if (env.OPENAI_API_KEY) return { name: "openai", complete: openaiCompleter(env.OPENAI_API_KEY, env.OPENAI_MODEL || "gpt-6.2-sol") };
   if (env.AI) return { name: "workers-ai", complete: workersAiCompleter(env.AI, env.WORKERS_AI_MODEL || "@cf/meta/llama-3.3-70b-instruct-fp8-fast") };
   return null;
+}
+
+/** Model for questions the knowledge base doesn't cover. GENERAL_ANSWERS="off" disables it. */
+function fallbackProvider(env: Env) {
+  if (env.GENERAL_ANSWERS === "off") return null;
+  if (env.FALLBACK_API_KEY)
+    return {
+      name: "fallback-api",
+      complete: chatCompletionsCompleter(env.FALLBACK_BASE_URL || "https://api.openai.com/v1", env.FALLBACK_API_KEY, env.FALLBACK_MODEL || "gpt-4o-mini"),
+    };
+  return provider(env);
 }
 
 async function readJson(request: Request, maxBytes: number): Promise<any> {
@@ -90,18 +111,28 @@ async function chat(request: Request, env: Env, admin: boolean) {
     throw new UserError("You're sending questions too quickly. Please wait a minute and try again.", 429);
 
   const sources = await store.searchKnowledge(env.DB, searchQuery(question, history));
-  if (!sources.length) {
-    if (!admin) await store.addFeedback(env.DB, { kind: "gap", question });
-    return json(await answerFromSources({ question, history, sources, complete: async () => "", botName: env.BOT_NAME }));
-  }
   const ai = provider(env);
-  if (!ai) throw new UserError("AI is not configured on this server yet.", 503);
-  if (!admin) {
+  const fallback = fallbackProvider(env);
+  const needsModel = sources.length > 0 || !!fallback;
+  if (needsModel && !ai && !fallback) throw new UserError("AI is not configured on this server yet.", 503);
+  if (needsModel && !admin) {
     const used = await store.countAnswer(env.DB);
     if (used > Number(env.MAX_DAILY_ANSWERS || 500))
       throw new UserError("This assistant has reached its daily limit. Please come back tomorrow.", 429);
   }
-  return json(await answerFromSources({ question, history, sources, complete: ai.complete, botName: env.BOT_NAME }));
+  const result = await answerFromSources({
+    question,
+    history,
+    sources,
+    complete: (ai ?? fallback)!.complete,
+    fallback: fallback?.complete,
+    botName: env.BOT_NAME,
+  });
+  // Questions the knowledge base couldn't answer go to the admin's Improve inbox.
+  if (result.missing && !admin) await store.addFeedback(env.DB, { kind: "gap", question, answer: result.general ? result.answer : null });
+  const body: Partial<typeof result> = { ...result };
+  delete body.missing;
+  return json(body);
 }
 
 async function feedback(request: Request, env: Env) {
@@ -126,7 +157,7 @@ async function adminRoute(request: Request, env: Env, path: string) {
   const r = path.slice("/api/admin".length) || "/";
 
   if (r === "/check" && m === "GET") return json({ ok: true });
-  if (r === "/stats" && m === "GET") return json({ ...(await store.stats(db)), provider: provider(env)?.name ?? null });
+  if (r === "/stats" && m === "GET") return json({ ...(await store.stats(db)), provider: provider(env)?.name ?? null, fallback: fallbackProvider(env)?.name ?? null });
 
   if (r === "/documents" && m === "GET") return json({ documents: await store.listDocuments(db) });
   if (r === "/documents" && m === "POST") {

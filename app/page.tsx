@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { MessageSquare, Send, Sparkles, RotateCcw, ThumbsUp, ThumbsDown, X, Download, GraduationCap, Lock } from "@/components/icons";
+import { MessageSquare, Send, Sparkles, RotateCcw, ThumbsUp, ThumbsDown, X, Download, GraduationCap, Lock, Globe } from "@/components/icons";
 
 type Source = { id: number; title: string; text: string };
 type Message = {
@@ -10,6 +10,7 @@ type Message = {
   question?: string;
   sources?: Source[];
   grounded?: boolean;
+  general?: boolean;
   rated?: "up" | "down";
   commenting?: boolean;
   comment?: string;
@@ -51,9 +52,9 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question, history }),
       });
-      const data = (await r.json()) as { answer: string; sources: Source[]; grounded: boolean; error?: string };
+      const data = (await r.json()) as { answer: string; sources: Source[]; grounded: boolean; general?: boolean; error?: string };
       if (!r.ok) throw new Error(data.error || "Could not get an answer.");
-      setMessages((m) => [...m, { role: "assistant", text: data.answer, question, sources: data.sources, grounded: data.grounded }]);
+      setMessages((m) => [...m, { role: "assistant", text: data.answer, question, sources: data.sources, grounded: data.grounded, general: data.general }]);
     } catch (e) {
       setError((e as Error).message);
       setMessages((m) => m.slice(0, -1));
@@ -131,7 +132,7 @@ export default function Home() {
                 <span className="hero-icon"><Sparkles size={32} /></span>
                 <div className="eyebrow">ASK ME ANYTHING IN MY KNOWLEDGE BASE</div>
                 <h1>Real answers.<br /><span>With sources you can check.</span></h1>
-                <p>I only answer from my knowledge base, and I cite where each fact came from.<br className="desktop" /> If I don&apos;t know, I&apos;ll say so.</p>
+                <p>I answer from my knowledge base and cite where each fact came from.<br className="desktop" /> For anything else, I&apos;ll give a general AI answer and label it clearly.</p>
                 {status && !ready && <p className="muted"><br />The knowledge base is empty right now. The owner can add documents from the <a href="/admin"><u>admin page</u></a>.</p>}
                 {ready && (
                   <div className="suggestions">
@@ -146,6 +147,7 @@ export default function Home() {
                 {messages.map((m, i) => (
                   <article key={i} className={m.role === "user" ? "message user" : "message"}>
                     <div className="message-label">{m.role === "user" ? "You" : name}</div>
+                    {m.general && <div className="general-badge"><Globe size={14} />General AI answer · not from checked sources</div>}
                     <div className="message-text">{m.text}</div>
                     {m.sources && m.sources.length > 0 && (
                       <details>
@@ -153,7 +155,7 @@ export default function Home() {
                         {m.sources.map((s) => <div className="source" key={s.id}><strong>[{s.id}] {s.title}</strong><p>{s.text}</p></div>)}
                       </details>
                     )}
-                    {m.role === "assistant" && m.grounded && (
+                    {m.role === "assistant" && (m.grounded || m.general) && (
                       <div className="rate">
                         {m.rated ? (
                           <span className="muted">{m.rated === "up" ? "You found this helpful." : "Flagged for review."}</span>

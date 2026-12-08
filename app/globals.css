@@ -33,3 +33,4 @@ button.profile{width:100%;justify-content:flex-start;text-align:left}
 .upload-done .upload-state{color:var(--accent)}
 .upload-error .upload-state{color:#9f3a2d}
 .knowledge-grid>div>.card+.card{margin-top:18px}
+.general-badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#8a5a00;background:#fff4dc;border-radius:20px;padding:4px 10px;margin-bottom:10px}

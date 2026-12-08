@@ -47,6 +47,8 @@ Later deploys: `npm run deploy`. The database schema is created automatically, s
 
 | What | How |
 |---|---|
+| General answers for questions outside your documents | On by default (`GENERAL_ANSWERS` in `wrangler.jsonc`). They're labeled "General AI answer · not from checked sources" in the chat, and each one also goes to the Improve inbox. Set it to `"off"` to answer only from your documents. |
+| Use another AI provider for those general answers | `npx wrangler secret put FALLBACK_API_KEY`, then set `FALLBACK_BASE_URL` and `FALLBACK_MODEL` in `wrangler.jsonc`. Any OpenAI-compatible API works, for example OpenAI `https://api.openai.com/v1`, Google Gemini `https://generativelanguage.googleapis.com/v1beta/openai`, Groq `https://api.groq.com/openai/v1` or OpenRouter `https://openrouter.ai/api/v1`. Without a key, the free Workers AI model is used. |
 | Use OpenAI instead of Workers AI | `npx wrangler secret put OPENAI_API_KEY` (requires active API billing). The model is set with `OPENAI_MODEL` in `wrangler.jsonc`. |
 | Change the free model | `WORKERS_AI_MODEL` in `wrangler.jsonc` |
 | Bot name | `BOT_NAME` in `wrangler.jsonc` |
