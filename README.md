@@ -1,5 +1,7 @@
 # Grounded
 
+**Live demo: [grounded-chatbot.chirandan.workers.dev](https://grounded-chatbot.chirandan.workers.dev)**
+
 A public chatbot that answers **only from your own knowledge base**, cites its sources, says "I don't know" when the sources don't cover a question, and **keeps improving from visitor feedback**.
 
 - **Public chat (`/`)**: anyone can ask questions. Answers come with numbered citations and the source excerpts, and visitors rate each answer with 👍 / 👎 (plus an optional correction).

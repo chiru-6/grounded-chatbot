@@ -11,6 +11,7 @@ if (major < 22 || (major === 22 && minor < 13)) {
 }
 
 const PLACEHOLDER = "00000000-0000-4000-8000-000000000000";
+// Forking? Replace the database_id in wrangler.jsonc with this placeholder so setup creates your own database.
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 function run(cmd, { capture = false, input } = {}) {
